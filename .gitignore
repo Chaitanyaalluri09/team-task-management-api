@@ -1,0 +1,14 @@
+# Secrets
+.env
+
+# Python
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+
+# Local planning notes
+CLAUDE.md
+.claude/
+docs/PROJECT_PLAN.md
+docs/PROGRESS.md
