@@ -75,3 +75,30 @@ jobs:
 
       - name: Test with coverage
         run: pytest --cov
+
+  # Follows the README's quick start, to prove that a fresh clone works.
+  docker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Create .env
+        run: |
+          cp .env.example .env
+          sed -i "s/^JWT_SECRET_KEY=.*/JWT_SECRET_KEY=$(openssl rand -hex 32)/" .env
+
+      - name: Build and start the stack
+        # Two commands, because some Compose versions treat the finished migrate service as a failure.
+        run: |
+          docker compose up -d
+          docker compose up -d --wait api
+
+      - name: Register a user through the API
+        run: |
+          curl --fail-with-body --silent --show-error http://127.0.0.1:8000/api/v1/auth/register \
+            --json '{"email": "ci@example.com", "password": "correct horse battery", "full_name": "CI"}'
+
+      - name: Show logs
+        if: failure()
+        run: docker compose logs
