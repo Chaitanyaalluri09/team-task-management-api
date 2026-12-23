@@ -1,8 +1,7 @@
-from datetime import date
 from typing import Any, NamedTuple
 
 from fastapi import HTTPException, status
-from sqlalchemy import ColumnElement, case, delete, func, select
+from sqlalchemy import ColumnElement, Date, case, delete, func, literal_column, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.exc import StaleDataError
@@ -98,7 +97,9 @@ def task_sort(sort: TaskSort) -> Sort:
         column = case(ranks, value=Task.priority)
     elif field == "due_date":
         # NULL cannot be compared. The stand-in puts undated tasks last in both directions.
-        column = func.coalesce(Task.due_date, date.min if descending else date.max)
+        # It is written into the SQL exactly as in the index, or PostgreSQL would not use the index.
+        stand_in = "'-infinity'::date" if descending else "'infinity'::date"
+        column = func.coalesce(Task.due_date, literal_column(stand_in, Date))
     else:
         column = Task.created_at
     return Sort(sort, (column, Task.id), descending)

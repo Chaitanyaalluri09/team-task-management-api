@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from enum import StrEnum
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Identity, Index, String, func
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Identity, Index, String, func, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
@@ -24,12 +24,19 @@ class Task(Base):
     __table_args__ = (
         CheckConstraint("status IN ('todo', 'in_progress', 'done')", name="status"),
         CheckConstraint("priority IN ('low', 'medium', 'high')", name="priority"),
+        # Chosen by measurement: see docs/PERFORMANCE.md. The first two are already in list order.
+        Index("ix_tasks_project_id_created_at_id", "project_id", "created_at", "id"),
+        Index(
+            "ix_tasks_project_id_due_date_id",
+            "project_id",
+            text("coalesce(due_date, 'infinity'::date)"),
+            "id",
+        ),
+        Index("ix_tasks_project_id_assignee_id", "project_id", "assignee_id"),
     )
 
     id: Mapped[int] = mapped_column(Identity(), primary_key=True)
-    project_id: Mapped[int] = mapped_column(
-        ForeignKey("projects.id", ondelete="CASCADE"), index=True
-    )
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
     title: Mapped[str] = mapped_column(String(200))
     description: Mapped[str | None] = mapped_column(String(2000))
     status: Mapped[str] = mapped_column(String(20), server_default=TaskStatus.TODO)
