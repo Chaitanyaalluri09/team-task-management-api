@@ -1,15 +1,25 @@
-from collections.abc import Sequence
+from datetime import date
 from typing import Any, NamedTuple
 
 from fastapi import HTTPException, status
-from sqlalchemy import delete, select
+from sqlalchemy import ColumnElement, case, delete, func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.exc import StaleDataError
 
+from app.core.pagination import Page, Sort, paginate
 from app.projects.models import Project
 from app.projects.service import ensure_not_archived, get_project_access
-from app.tasks.models import Task
-from app.tasks.schemas import TaskCreate, TaskUpdate
+from app.tasks.models import Comment, Task, TaskPriority
+from app.tasks.schemas import (
+    CommentCreate,
+    CommentRead,
+    TaskCreate,
+    TaskQuery,
+    TaskRead,
+    TaskSort,
+    TaskUpdate,
+)
 from app.teams.models import TeamMembership
 from app.users.models import User
 
@@ -50,11 +60,48 @@ async def create_task(session: AsyncSession, user: User, project_id: int, data: 
 
 
 async def list_tasks(
-    session: AsyncSession, user: User, project_id: int, limit: int, offset: int
-) -> Sequence[Task]:
+    session: AsyncSession, user: User, project_id: int, params: TaskQuery
+) -> Page[TaskRead]:
     await get_project_access(session, user, project_id)
-    query = select(Task).where(Task.project_id == project_id).order_by(Task.id)
-    return (await session.scalars(query.limit(limit).offset(offset))).all()
+    query = select(Task).where(Task.project_id == project_id, *task_filters(params))
+    rows, next_cursor = await paginate(
+        session, query, task_sort(params.sort), params.cursor, params.limit
+    )
+    return Page(items=[TaskRead.model_validate(row.Task) for row in rows], next_cursor=next_cursor)
+
+
+def task_filters(params: TaskQuery) -> list[ColumnElement[bool]]:
+    filters: list[ColumnElement[bool]] = []
+    if params.status is not None:
+        filters.append(Task.status == params.status)
+    if params.priority is not None:
+        filters.append(Task.priority == params.priority)
+    if params.assignee_id is not None:
+        filters.append(Task.assignee_id == params.assignee_id)
+    if params.unassigned:
+        filters.append(Task.assignee_id.is_(None))
+    if params.due_from is not None:
+        filters.append(Task.due_date >= params.due_from)
+    if params.due_to is not None:
+        filters.append(Task.due_date <= params.due_to)
+    if params.search is not None:
+        # autoescape makes % and _ ordinary characters instead of wildcards.
+        filters.append(Task.title.icontains(params.search, autoescape=True))
+    return filters
+
+
+def task_sort(sort: TaskSort) -> Sort:
+    field, descending = sort.removeprefix("-"), sort.startswith("-")
+    if field == "priority":
+        # As text, priorities would sort alphabetically: high, low, medium.
+        ranks = {TaskPriority.LOW: 1, TaskPriority.MEDIUM: 2, TaskPriority.HIGH: 3}
+        column = case(ranks, value=Task.priority)
+    elif field == "due_date":
+        # NULL cannot be compared. The stand-in puts undated tasks last in both directions.
+        column = func.coalesce(Task.due_date, date.min if descending else date.max)
+    else:
+        column = Task.created_at
+    return Sort(sort, (column, Task.id), descending)
 
 
 async def get_task(session: AsyncSession, user: User, task_id: int) -> Task:
@@ -131,3 +178,45 @@ async def lock_assignee(session: AsyncSession, team_id: int, assignee_id: int) -
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "Assignee must be an active member of the team"
         )
+
+
+async def add_comment(
+    session: AsyncSession, user: User, task_id: int, data: CommentCreate
+) -> CommentRead:
+    await get_task_access(session, user, task_id, for_change=True)
+    comment = Comment(task_id=task_id, author_id=user.id, body=data.body)
+    session.add(comment)
+    try:
+        await session.commit()
+    except IntegrityError as error:
+        if "fk_comments_task_id_tasks" not in str(error.orig):
+            raise
+        # Another request deleted the task after it was loaded above.
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Task not found") from None
+    return to_comment(comment, user.full_name)
+
+
+async def list_comments(
+    session: AsyncSession, user: User, task_id: int, cursor: str | None, limit: int
+) -> Page[CommentRead]:
+    await get_task_access(session, user, task_id)
+    query = (
+        select(Comment, User.full_name)
+        .join(User, User.id == Comment.author_id)
+        .where(Comment.task_id == task_id)
+    )
+    rows, next_cursor = await paginate(session, query, Sort("id", (Comment.id,)), cursor, limit)
+    return Page(
+        items=[to_comment(row.Comment, row.full_name) for row in rows], next_cursor=next_cursor
+    )
+
+
+def to_comment(comment: Comment, author_name: str) -> CommentRead:
+    return CommentRead(
+        id=comment.id,
+        task_id=comment.task_id,
+        author_id=comment.author_id,
+        author_name=author_name,
+        body=comment.body,
+        created_at=comment.created_at,
+    )

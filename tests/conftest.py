@@ -2,6 +2,7 @@ import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import pytest
 from alembic import command
@@ -176,6 +177,51 @@ async def scene(client: AsyncClient, make_user: MakeUser) -> Scene:
     # The outsider manages another team, which must give no rights here.
     await create_team(client, people["outsider"], "Other")
     return Scene(team_id, people)
+
+
+class Board:
+    """A project in the scene's team. "newcomer" joins as a second ordinary member."""
+
+    def __init__(self, client: AsyncClient, scene: Scene, project_id: int) -> None:
+        self.client = client
+        self.scene = scene
+        self.project_id = project_id
+        self.tasks_url = f"/projects/{project_id}/tasks"
+
+    def id(self, person: str) -> int:
+        return self.scene.people[person].id
+
+    async def create(self, person: str, assignee: str | None = None, **fields: Any) -> Response:
+        body = {"title": "Fix login"} | fields
+        if assignee is not None:
+            body["assignee_id"] = self.id(assignee)
+        return await self.client.post(self.tasks_url, json=body, headers=self.scene.headers(person))
+
+    async def new_task(self, person: str, assignee: str | None = None) -> int:
+        response = await self.create(person, assignee)
+        assert response.status_code == 201, response.text
+        return response.json()["id"]
+
+    async def get(self, person: str, task_id: int) -> Response:
+        return await self.client.get(f"/tasks/{task_id}", headers=self.scene.headers(person))
+
+    async def change(self, person: str, task_id: int, **fields: Any) -> Response:
+        return await self.client.patch(
+            f"/tasks/{task_id}", json=fields, headers=self.scene.headers(person)
+        )
+
+    async def delete(self, person: str, task_id: int) -> Response:
+        return await self.client.delete(f"/tasks/{task_id}", headers=self.scene.headers(person))
+
+
+@pytest.fixture
+async def board(client: AsyncClient, scene: Scene) -> Board:
+    manager = scene.people["manager"]
+    await add_member(client, scene.team_id, manager, scene.people["newcomer"].email)
+    response = await client.post(
+        f"{scene.url}/projects", json={"name": "Website"}, headers=manager.headers
+    )
+    return Board(client, scene, response.json()["id"])
 
 
 @pytest.fixture

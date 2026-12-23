@@ -5,7 +5,7 @@ from alembic.config import Config
 from sqlalchemy import inspect, pool
 from sqlalchemy.ext.asyncio import create_async_engine
 
-TABLES = {"users", "refresh_tokens", "teams", "team_memberships", "projects", "tasks"}
+TABLES = {"users", "refresh_tokens", "teams", "team_memberships", "projects", "tasks", "comments"}
 
 
 def get_tables(url: str) -> set[str]:

@@ -1,58 +1,11 @@
-from typing import Any
-
 import pytest
-from httpx2 import AsyncClient, Response
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.users.models import User
-from tests.conftest import Scene, add_member
+from tests.conftest import Board
 
 pytestmark = pytest.mark.anyio
-
-
-class Board:
-    """A project in the scene's team. "newcomer" joins as a second ordinary member."""
-
-    def __init__(self, client: AsyncClient, scene: Scene, project_id: int) -> None:
-        self.client = client
-        self.scene = scene
-        self.tasks_url = f"/projects/{project_id}/tasks"
-
-    def id(self, person: str) -> int:
-        return self.scene.people[person].id
-
-    async def create(self, person: str, assignee: str | None = None, **fields: Any) -> Response:
-        body = {"title": "Fix login"} | fields
-        if assignee is not None:
-            body["assignee_id"] = self.id(assignee)
-        return await self.client.post(self.tasks_url, json=body, headers=self.scene.headers(person))
-
-    async def new_task(self, person: str, assignee: str | None = None) -> int:
-        response = await self.create(person, assignee)
-        assert response.status_code == 201, response.text
-        return response.json()["id"]
-
-    async def get(self, person: str, task_id: int) -> Response:
-        return await self.client.get(f"/tasks/{task_id}", headers=self.scene.headers(person))
-
-    async def change(self, person: str, task_id: int, **fields: Any) -> Response:
-        return await self.client.patch(
-            f"/tasks/{task_id}", json=fields, headers=self.scene.headers(person)
-        )
-
-    async def delete(self, person: str, task_id: int) -> Response:
-        return await self.client.delete(f"/tasks/{task_id}", headers=self.scene.headers(person))
-
-
-@pytest.fixture
-async def board(client: AsyncClient, scene: Scene) -> Board:
-    manager = scene.people["manager"]
-    await add_member(client, scene.team_id, manager, scene.people["newcomer"].email)
-    response = await client.post(
-        f"{scene.url}/projects", json={"name": "Website"}, headers=manager.headers
-    )
-    return Board(client, scene, response.json()["id"])
 
 
 # Viewing
@@ -72,16 +25,6 @@ async def test_team_can_view_tasks_and_outsiders_cannot(board: Board) -> None:
     assert (await board.create("outsider")).status_code == 404
     assert (await board.change("outsider", task_id, status="done")).status_code == 404
     assert (await board.delete("outsider", task_id)).status_code == 404
-
-
-async def test_task_list_is_paged(board: Board) -> None:
-    ids = [await board.new_task("manager") for _ in range(3)]
-
-    response = await board.client.get(
-        f"{board.tasks_url}?limit=2&offset=1", headers=board.scene.headers("member")
-    )
-
-    assert [task["id"] for task in response.json()] == ids[1:]
 
 
 # Creating

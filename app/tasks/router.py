@@ -1,13 +1,21 @@
-from collections.abc import Sequence
+from typing import Annotated
 
-from fastapi import APIRouter, status
+from fastapi import APIRouter, Query, status
 
 from app.auth.dependencies import CurrentUser
 from app.core.database import SessionDep
-from app.core.fields import Limit, Offset, ResourceId
+from app.core.fields import Limit, ResourceId
+from app.core.pagination import Cursor, Page
 from app.tasks import service
 from app.tasks.models import Task
-from app.tasks.schemas import TaskCreate, TaskRead, TaskUpdate
+from app.tasks.schemas import (
+    CommentCreate,
+    CommentRead,
+    TaskCreate,
+    TaskQuery,
+    TaskRead,
+    TaskUpdate,
+)
 
 router = APIRouter(tags=["tasks"])
 
@@ -21,15 +29,14 @@ async def create_task(
     return await service.create_task(session, user, project_id, data)
 
 
-@router.get("/projects/{project_id}/tasks", response_model=list[TaskRead])
+@router.get("/projects/{project_id}/tasks")
 async def list_tasks(
     project_id: ResourceId,
+    params: Annotated[TaskQuery, Query()],
     user: CurrentUser,
     session: SessionDep,
-    limit: Limit = 50,
-    offset: Offset = 0,
-) -> Sequence[Task]:
-    return await service.list_tasks(session, user, project_id, limit, offset)
+) -> Page[TaskRead]:
+    return await service.list_tasks(session, user, project_id, params)
 
 
 @router.get("/tasks/{task_id}", response_model=TaskRead)
@@ -47,3 +54,21 @@ async def update_task(
 @router.delete("/tasks/{task_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_task(task_id: ResourceId, user: CurrentUser, session: SessionDep) -> None:
     await service.delete_task(session, user, task_id)
+
+
+@router.post("/tasks/{task_id}/comments", status_code=status.HTTP_201_CREATED)
+async def add_comment(
+    task_id: ResourceId, data: CommentCreate, user: CurrentUser, session: SessionDep
+) -> CommentRead:
+    return await service.add_comment(session, user, task_id, data)
+
+
+@router.get("/tasks/{task_id}/comments")
+async def list_comments(
+    task_id: ResourceId,
+    user: CurrentUser,
+    session: SessionDep,
+    cursor: Cursor | None = None,
+    limit: Limit = 50,
+) -> Page[CommentRead]:
+    return await service.list_comments(session, user, task_id, cursor, limit)

@@ -13,7 +13,7 @@ from app.projects import service as projects
 from app.projects.schemas import ProjectCreate, ProjectUpdate
 from app.tasks import service as tasks
 from app.tasks.models import Task
-from app.tasks.schemas import TaskCreate, TaskUpdate
+from app.tasks.schemas import CommentCreate, TaskCreate, TaskUpdate
 from app.teams import service as teams
 from app.teams.schemas import MemberAdd, TeamCreate
 from app.users.models import User
@@ -141,4 +141,26 @@ async def test_changing_a_task_that_was_just_deleted_gives_404(
         await deleting
         with pytest.raises(HTTPException) as error:
             await editing
+        assert error.value.status_code == 404
+
+
+async def test_commenting_on_a_task_that_was_just_deleted_gives_404(
+    real_sessions: Sessions, data: Data, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with (
+        asyncio.timeout(10),
+        paused_before_commit(real_sessions, monkeypatch) as (first, written, resume),
+        real_sessions() as second,
+    ):
+        deleting = asyncio.create_task(tasks.delete_task(first, data.manager, data.task_id))
+        await written.wait()
+        commenting = asyncio.create_task(
+            tasks.add_comment(second, data.manager, data.task_id, CommentCreate(body="Late"))
+        )
+        await asyncio.sleep(0.3)
+
+        resume.set()
+        await deleting
+        with pytest.raises(HTTPException) as error:
+            await commenting
         assert error.value.status_code == 404
