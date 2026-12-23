@@ -1,12 +1,13 @@
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 from alembic import command
 from alembic.config import Config
 from httpx2 import ASGITransport, AsyncClient
-from sqlalchemy import make_url, pool, text
+from sqlalchemy import delete, make_url, pool, text
 from sqlalchemy.ext.asyncio import (
     AsyncConnection,
     AsyncSession,
@@ -15,7 +16,11 @@ from sqlalchemy.ext.asyncio import (
 )
 
 from app.core.config import Settings, get_settings
+from app.core.database import create_engine, create_session_factory
+from app.core.security import create_access_token
 from app.main import create_app
+from app.teams.models import Team
+from app.users.models import User
 
 TEST_DATABASE = "taskapp_test"
 ALEMBIC_INI = Path(__file__).parent.parent / "alembic.ini"
@@ -103,3 +108,42 @@ async def client(
     app.state.session_factory = session_factory
     async with AsyncClient(transport=ASGITransport(app), base_url="http://test/api/v1") as client:
         yield client
+
+
+@dataclass
+class Account:
+    id: int
+    email: str
+    headers: dict[str, str]
+
+
+MakeUser = Callable[..., Awaitable[Account]]
+
+
+@pytest.fixture
+def make_user(session: AsyncSession, settings: Settings) -> MakeUser:
+    """Create logged-in users directly, without the cost of hashing a password each time."""
+
+    async def make(name: str, **fields: bool) -> Account:
+        user = User(email=f"{name}@example.com", password_hash="x", full_name=name, **fields)
+        session.add(user)
+        await session.commit()
+        token = create_access_token(user.id, settings)
+        return Account(user.id, user.email, {"Authorization": f"Bearer {token}"})
+
+    return make
+
+
+@pytest.fixture
+async def real_sessions(settings: Settings) -> AsyncIterator[async_sessionmaker[AsyncSession]]:
+    """Create sessions with separate connections, for race tests. Their commits are real."""
+    engine = create_engine(str(settings.database_url))
+    factory = create_session_factory(engine)
+    try:
+        yield factory
+    finally:
+        async with factory() as session:
+            await session.execute(delete(Team))
+            await session.execute(delete(User))
+            await session.commit()
+        await engine.dispose()

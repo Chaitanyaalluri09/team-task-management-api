@@ -14,3 +14,8 @@ class UserRead(BaseModel):
     is_admin: bool
     is_active: bool
     created_at: datetime
+
+
+class UserUpdate(BaseModel):
+    is_admin: bool | None = None
+    is_active: bool | None = None

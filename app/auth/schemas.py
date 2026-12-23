@@ -1,21 +1,13 @@
-from typing import Annotated
+from pydantic import BaseModel, Field, SecretStr
 
-from pydantic import AfterValidator, BaseModel, EmailStr, Field, SecretStr, StringConstraints
-
-# Stored in lowercase, so one address cannot be registered twice with different capitals.
-Email = Annotated[EmailStr, AfterValidator(str.lower)]
-# PostgreSQL text cannot contain the NUL character.
-FullName = Annotated[
-    str,
-    StringConstraints(strip_whitespace=True, min_length=1, max_length=100, pattern=r"^[^\x00]+$"),
-]
+from app.core.fields import Email, Name
 
 
 class RegisterRequest(BaseModel):
     email: Email
     # The upper limit stops very large inputs from wasting hashing time.
     password: SecretStr = Field(min_length=12, max_length=128)
-    full_name: FullName
+    full_name: Name
 
 
 class LoginRequest(BaseModel):

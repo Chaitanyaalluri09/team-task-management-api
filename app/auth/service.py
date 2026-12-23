@@ -121,6 +121,15 @@ async def revoke_family(session: AsyncSession, family_id: UUID) -> None:
     )
 
 
+async def revoke_user_tokens(session: AsyncSession, user_id: int) -> None:
+    """End every session of one user. The caller commits."""
+    await session.execute(
+        update(RefreshToken)
+        .where(RefreshToken.user_id == user_id, RefreshToken.revoked_at.is_(None))
+        .values(revoked_at=datetime.now(UTC))
+    )
+
+
 def add_token_pair(
     session: AsyncSession, user_id: int, family_id: UUID, settings: Settings
 ) -> TokenPair:

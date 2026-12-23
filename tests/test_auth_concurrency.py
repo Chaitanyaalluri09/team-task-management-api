@@ -1,36 +1,21 @@
 """Simultaneous requests need separate connections, so these tests commit and then clean up."""
 
 import asyncio
-from collections.abc import AsyncIterator
 from uuid import uuid4
 
 import pytest
 from fastapi import HTTPException
-from sqlalchemy import delete, func, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.auth import service
 from app.auth.models import RefreshToken
 from app.core.config import Settings
-from app.core.database import create_engine, create_session_factory
 from app.users.models import User
 
 pytestmark = pytest.mark.anyio
 
 ROUNDS = 10
-
-
-@pytest.fixture
-async def real_sessions(settings: Settings) -> AsyncIterator[async_sessionmaker[AsyncSession]]:
-    engine = create_engine(str(settings.database_url))
-    factory = create_session_factory(engine)
-    try:
-        yield factory
-    finally:
-        async with factory() as session:
-            await session.execute(delete(User))
-            await session.commit()
-        await engine.dispose()
 
 
 async def start_family(factory: async_sessionmaker[AsyncSession], settings: Settings) -> str:

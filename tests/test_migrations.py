@@ -20,13 +20,17 @@ def get_tables(url: str) -> set[str]:
 def test_migrations_roll_back_and_reapply(
     migrated_database_url: str, alembic_config: Config
 ) -> None:
-    assert {"users", "refresh_tokens"} <= get_tables(migrated_database_url)
+    assert {"users", "refresh_tokens", "teams", "team_memberships"} <= get_tables(
+        migrated_database_url
+    )
 
     command.downgrade(alembic_config, "base")
     assert get_tables(migrated_database_url) == {"alembic_version"}
 
     command.upgrade(alembic_config, "head")
-    assert {"users", "refresh_tokens"} <= get_tables(migrated_database_url)
+    assert {"users", "refresh_tokens", "teams", "team_memberships"} <= get_tables(
+        migrated_database_url
+    )
 
 
 def test_models_match_migrations(migrated_database_url: str, alembic_config: Config) -> None:
