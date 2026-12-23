@@ -3,6 +3,7 @@ from collections.abc import Sequence
 from fastapi import APIRouter, status
 
 from app.auth.dependencies import CurrentUser
+from app.core.cache import CacheDep
 from app.core.database import SessionDep
 from app.core.fields import Limit, Offset, ResourceId
 from app.projects import service
@@ -35,9 +36,9 @@ async def list_projects(
 
 @router.get("/projects/{project_id}")
 async def get_project(
-    project_id: ResourceId, user: CurrentUser, session: SessionDep
+    project_id: ResourceId, user: CurrentUser, session: SessionDep, cache: CacheDep
 ) -> ProjectDetail:
-    return await service.get_project_detail(session, user, project_id)
+    return await service.get_project_detail(session, cache, user, project_id)
 
 
 @router.patch("/projects/{project_id}", response_model=ProjectRead)

@@ -16,6 +16,7 @@ from typing import Any
 from sqlalchemy import event, pool, select, text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession, create_async_engine
 
+from app.core.cache import TaskCountCache
 from app.core.pagination import encode_cursor
 from app.projects.service import get_project_detail
 from app.tasks.models import Task
@@ -97,7 +98,9 @@ CASES: dict[str, Case] = {
     "Search, common word": task_list(LARGE, search="login"),
     "Search, rare text": task_list(LARGE, search="printer 55"),
     "Search, no match": task_list(LARGE, search="kubernetes"),
-    "Task counts, large project": lambda s: get_project_detail(s, ADMIN, LARGE),
+    "Task counts, large project": lambda s: get_project_detail(
+        s, TaskCountCache(None), ADMIN, LARGE
+    ),
     "Unassign a removed member": lambda s: remove_member(s, ADMIN, 1, 5),
 }
 

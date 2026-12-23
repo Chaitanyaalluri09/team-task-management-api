@@ -3,11 +3,13 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import pytest
 from alembic import command
 from alembic.config import Config
 from httpx2 import ASGITransport, AsyncClient, Response
+from redis.asyncio import Redis
 from sqlalchemy import delete, make_url, pool, text
 from sqlalchemy.ext.asyncio import (
     AsyncConnection,
@@ -16,6 +18,7 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 
+from app.core.cache import TaskCountCache
 from app.core.config import Settings, get_settings
 from app.core.database import create_engine, create_session_factory
 from app.core.security import create_access_token
@@ -24,6 +27,8 @@ from app.teams.models import Team
 from app.users.models import User
 
 TEST_DATABASE = "taskapp_test"
+# Redis numbers its databases. The application uses 0, and the tests empty this one.
+TEST_REDIS_DATABASE = 15
 ALEMBIC_INI = Path(__file__).parent.parent / "alembic.ini"
 
 
@@ -100,13 +105,28 @@ async def session(
 
 
 @pytest.fixture
+async def cache() -> AsyncIterator[TaskCountCache]:
+    """Provide a cache on a real, empty Redis database."""
+    base = str(get_settings().redis_url or "redis://127.0.0.1:6379")
+    url = urlsplit(base)._replace(path=f"/{TEST_REDIS_DATABASE}").geturl()
+    async with Redis.from_url(url) as redis:
+        await redis.flushdb()
+    cache = TaskCountCache(url)
+    yield cache
+    await cache.close()
+
+
+@pytest.fixture
 async def client(
-    settings: Settings, session_factory: async_sessionmaker[AsyncSession]
+    settings: Settings,
+    session_factory: async_sessionmaker[AsyncSession],
+    cache: TaskCountCache,
 ) -> AsyncIterator[AsyncClient]:
     """Call the API in-process. Every request gets its own session, as in production."""
     app = create_app(settings)
-    # ASGITransport does not run the lifespan, so the session factory is set here.
+    # ASGITransport does not run the lifespan, so its work is done here.
     app.state.session_factory = session_factory
+    app.state.cache = cache
     async with AsyncClient(transport=ASGITransport(app), base_url="http://test/api/v1") as client:
         yield client
 

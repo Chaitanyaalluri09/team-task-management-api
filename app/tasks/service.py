@@ -6,6 +6,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.exc import StaleDataError
 
+from app.core.cache import TaskCountCache
 from app.core.pagination import Page, Sort, paginate
 from app.projects.models import Project
 from app.projects.service import ensure_not_archived, get_project_access
@@ -44,7 +45,9 @@ async def get_task_access(
     return TaskAccess(task, project, can_manage)
 
 
-async def create_task(session: AsyncSession, user: User, project_id: int, data: TaskCreate) -> Task:
+async def create_task(
+    session: AsyncSession, cache: TaskCountCache, user: User, project_id: int, data: TaskCreate
+) -> Task:
     project, can_manage = await get_project_access(session, user, project_id, lock="shared")
     ensure_not_archived(project)
     if not can_manage:
@@ -55,6 +58,7 @@ async def create_task(session: AsyncSession, user: User, project_id: int, data: 
     task = Task(project_id=project_id, created_by=user.id, **data.model_dump())
     session.add(task)
     await session.commit()
+    await cache.invalidate(project_id)
     return task
 
 
@@ -109,7 +113,9 @@ async def get_task(session: AsyncSession, user: User, task_id: int) -> Task:
     return (await get_task_access(session, user, task_id)).task
 
 
-async def update_task(session: AsyncSession, user: User, task_id: int, data: TaskUpdate) -> Task:
+async def update_task(
+    session: AsyncSession, cache: TaskCountCache, user: User, task_id: int, data: TaskUpdate
+) -> Task:
     task, project, can_manage = await get_task_access(session, user, task_id, for_change=True)
     # Ignore values that are already set, so clients may send a whole task back.
     changes = {
@@ -129,17 +135,22 @@ async def update_task(session: AsyncSession, user: User, task_id: int, data: Tas
     except StaleDataError:
         # Another request deleted the task after it was loaded above.
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Task not found") from None
+    if "status" in changes:
+        await cache.invalidate(project.id)
     return task
 
 
-async def delete_task(session: AsyncSession, user: User, task_id: int) -> None:
-    task, _, can_manage = await get_task_access(session, user, task_id, for_change=True)
+async def delete_task(
+    session: AsyncSession, cache: TaskCountCache, user: User, task_id: int
+) -> None:
+    task, project, can_manage = await get_task_access(session, user, task_id, for_change=True)
     if not can_manage and task.created_by != user.id:
         raise HTTPException(
             status.HTTP_403_FORBIDDEN, "Only its creator or a team manager can delete this task"
         )
     await session.execute(delete(Task).where(Task.id == task_id))
     await session.commit()
+    await cache.invalidate(project.id)
 
 
 def check_member_changes(user: User, task: Task, changes: dict[str, Any]) -> None:

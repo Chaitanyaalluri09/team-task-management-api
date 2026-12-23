@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from app.auth.router import router as auth_router
+from app.core.cache import TaskCountCache
 from app.core.config import Settings, get_settings
 from app.core.database import create_engine, create_session_factory
 from app.projects.router import router as projects_router
@@ -20,12 +21,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        """Create the engine at startup and close its connections at shutdown."""
+        """Create the engine and cache at startup and close their connections at shutdown."""
         engine = create_engine(str(settings.database_url))
         app.state.session_factory = create_session_factory(engine)
+        cache = TaskCountCache(str(settings.redis_url) if settings.redis_url else None)
+        app.state.cache = cache
         try:
             yield
         finally:
+            await cache.close()
             await engine.dispose()
 
     app = FastAPI(title=settings.app_name, lifespan=lifespan)

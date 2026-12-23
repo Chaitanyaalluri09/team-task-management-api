@@ -9,6 +9,7 @@ import pytest
 from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.core.cache import TaskCountCache
 from app.projects import service as projects
 from app.projects.schemas import ProjectCreate, ProjectUpdate
 from app.tasks import service as tasks
@@ -19,6 +20,8 @@ from app.teams.schemas import MemberAdd, TeamCreate
 from app.users.models import User
 
 pytestmark = pytest.mark.anyio
+
+NO_CACHE = TaskCountCache(None)
 
 Sessions = async_sessionmaker[AsyncSession]
 
@@ -46,7 +49,9 @@ async def data(real_sessions: Sessions) -> Data:
         project = await projects.create_project(
             session, manager, team.id, ProjectCreate(name="Race")
         )
-        task = await tasks.create_task(session, manager, project.id, TaskCreate(title="Race"))
+        task = await tasks.create_task(
+            session, NO_CACHE, manager, project.id, TaskCreate(title="Race")
+        )
         return Data(manager, member, team.id, project.id, task.id)
 
 
@@ -79,7 +84,7 @@ async def test_removal_unassigns_a_task_being_assigned(
     ):
         change = TaskUpdate(assignee_id=data.member.id)
         assigning = asyncio.create_task(
-            tasks.update_task(first, data.manager, data.task_id, change)
+            tasks.update_task(first, NO_CACHE, data.manager, data.task_id, change)
         )
         await written.wait()
         removing = asyncio.create_task(
@@ -110,7 +115,9 @@ async def test_task_cannot_change_while_its_project_is_being_archived(
         )
         await written.wait()
         editing = asyncio.create_task(
-            tasks.update_task(second, data.manager, data.task_id, TaskUpdate(title="Late"))
+            tasks.update_task(
+                second, NO_CACHE, data.manager, data.task_id, TaskUpdate(title="Late")
+            )
         )
         await asyncio.sleep(0.3)
         assert not editing.done()
@@ -130,10 +137,14 @@ async def test_changing_a_task_that_was_just_deleted_gives_404(
         paused_before_commit(real_sessions, monkeypatch) as (first, written, resume),
         real_sessions() as second,
     ):
-        deleting = asyncio.create_task(tasks.delete_task(first, data.manager, data.task_id))
+        deleting = asyncio.create_task(
+            tasks.delete_task(first, NO_CACHE, data.manager, data.task_id)
+        )
         await written.wait()
         editing = asyncio.create_task(
-            tasks.update_task(second, data.manager, data.task_id, TaskUpdate(title="Late"))
+            tasks.update_task(
+                second, NO_CACHE, data.manager, data.task_id, TaskUpdate(title="Late")
+            )
         )
         await asyncio.sleep(0.3)
 
@@ -152,7 +163,9 @@ async def test_commenting_on_a_task_that_was_just_deleted_gives_404(
         paused_before_commit(real_sessions, monkeypatch) as (first, written, resume),
         real_sessions() as second,
     ):
-        deleting = asyncio.create_task(tasks.delete_task(first, data.manager, data.task_id))
+        deleting = asyncio.create_task(
+            tasks.delete_task(first, NO_CACHE, data.manager, data.task_id)
+        )
         await written.wait()
         commenting = asyncio.create_task(
             tasks.add_comment(second, data.manager, data.task_id, CommentCreate(body="Late"))

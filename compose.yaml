@@ -19,5 +19,17 @@ services:
       timeout: 3s
       retries: 10
 
+  redis:
+    image: redis:8.12.2-alpine
+    # Only a cache: nothing is saved to disk, and old entries make room when memory is full.
+    command: redis-server --save "" --appendonly no --maxmemory 64mb --maxmemory-policy allkeys-lru
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
 volumes:
   postgres_data:

@@ -1,8 +1,9 @@
-# Database performance
+# Performance
 
-How the task queries behave with 100,000 tasks, which indexes were added, and which were not.
+Measured with 100,000 tasks: first the database queries and their indexes, then the whole API request
+with and without the Redis cache.
 
-## Results
+## Database queries
 
 Largest project (19,824 tasks), page size 50.
 
@@ -87,4 +88,46 @@ To repeat it (this deletes and rebuilds the `taskapp_perf` database):
 ```
 python -m scripts.seed
 python -m scripts.measure
+```
+
+## API requests and the Redis cache
+
+`GET /projects/{id}` returns a project with its number of tasks per status. No index above helps that
+count, so the API caches it in Redis. Response times of the whole HTTP request:
+
+| Project | Clients | Cache | p50 | p95 | Requests/s |
+|---|---|---|---|---|---|
+| 19,824 tasks | 1 | off | 26.2 ms | 27.9 ms | 38 |
+| 19,824 tasks | 1 | on | 17.3 ms | 24.3 ms | 56 |
+| 19,824 tasks | 1 | Redis stopped | 26.2 ms | 29.0 ms | 38 |
+| about 140 tasks | 1 | off | 18.7 ms | 22.3 ms | 53 |
+| about 140 tasks | 1 | on | 17.7 ms | 19.3 ms | 56 |
+| about 140 tasks | 1 | Redis stopped | 18.6 ms | 20.3 ms | 51 |
+| 19,824 tasks | 10 | off | 73.4 ms | 102.0 ms | 133 |
+| 19,824 tasks | 10 | on | 63.8 ms | 76.7 ms | 155 |
+| 19,824 tasks | 10 | Redis stopped | 74.8 ms | 124.0 ms | 121 |
+| about 140 tasks | 10 | off | 69.5 ms | 81.3 ms | 141 |
+| about 140 tasks | 10 | on | 65.5 ms | 99.3 ms | 147 |
+| about 140 tasks | 10 | Redis stopped | 69.7 ms | 114.4 ms | 136 |
+
+- **Large project:** with one client, the cache cuts the median response time by 34%.
+- **Typical project:** the difference is about 1 ms. The count is already fast, and asking Redis costs
+  almost as much as asking PostgreSQL.
+- **Redis stopped:** the API keeps working at about the speed it has without a cache.
+
+**Where the time goes:** one round trip to PostgreSQL took 1.57 ms and one to Redis 1.33 ms, because both
+run in Docker Desktop on Windows. A request makes several of them, to identify the user, check access
+and load the project. `GET /health`, which uses no database, took 1.12 ms. For a typical project, fewer
+round trips would help more than a faster query.
+
+**Method:** `scripts/benchmark.py` starts one API process and sends requests over HTTP for 3 seconds per
+row, after a warm-up. The client, the API, PostgreSQL and Redis shared one laptop. In a second run, every
+median was within 6 ms of the first (within 1 ms with one client), but p95 with 10 clients varied by up to
+43 ms, so those values are only a rough guide.
+
+To repeat it (this stops and restarts the project's Redis container):
+
+```
+python -m scripts.seed
+python -m scripts.benchmark
 ```

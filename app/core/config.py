@@ -2,7 +2,7 @@ from functools import lru_cache
 from typing import Annotated
 
 from fastapi import Depends, Request
-from pydantic import Field, PostgresDsn, SecretStr
+from pydantic import Field, PostgresDsn, RedisDsn, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -20,6 +20,8 @@ class Settings(BaseSettings):
 
     app_name: str = "Team Task Management API"
     database_url: PostgresDsn
+    # Optional: without it the API works the same, but does not cache.
+    redis_url: RedisDsn | None = None
     jwt_secret_key: SecretStr = Field(min_length=32)
     access_token_minutes: int = Field(default=15, gt=0)
     refresh_token_days: int = Field(default=7, gt=0)

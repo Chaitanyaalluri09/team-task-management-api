@@ -7,6 +7,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.cache import TaskCountCache
 from app.projects.models import Project
 from app.projects.schemas import (
     ProjectCreate,
@@ -79,14 +80,26 @@ async def list_projects(
     return (await session.scalars(query.order_by(Project.id).limit(limit).offset(offset))).all()
 
 
-async def get_project_detail(session: AsyncSession, user: User, project_id: int) -> ProjectDetail:
+async def get_project_detail(
+    session: AsyncSession, cache: TaskCountCache, user: User, project_id: int
+) -> ProjectDetail:
+    # Access is always checked in the database. Only the counts may come from the cache.
     project = (await get_project_access(session, user, project_id)).project
+    counts, version = await cache.get(project_id)
+    if counts is None:
+        counts = await count_tasks(session, project_id)
+        await cache.store(project_id, version, counts)
+    # A status without tasks has no count, so TaskCounts fills in zero.
+    return ProjectDetail(
+        **ProjectRead.model_validate(project).model_dump(), task_counts=TaskCounts(**counts)
+    )
+
+
+async def count_tasks(session: AsyncSession, project_id: int) -> dict[str, int]:
     rows = await session.execute(
         select(Task.status, func.count()).where(Task.project_id == project_id).group_by(Task.status)
     )
-    # A status without tasks has no row, so TaskCounts fills in zero.
-    counts = TaskCounts(**{task_status: count for task_status, count in rows})
-    return ProjectDetail(**ProjectRead.model_validate(project).model_dump(), task_counts=counts)
+    return {task_status: count for task_status, count in rows}
 
 
 async def update_project(
