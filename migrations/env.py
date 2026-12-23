@@ -9,6 +9,8 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from app.auth import models as auth_models  # noqa: F401
 from app.core.config import get_settings
 from app.core.database import Base
+from app.projects import models as projects_models  # noqa: F401
+from app.tasks import models as tasks_models  # noqa: F401
 from app.teams import models as teams_models  # noqa: F401
 from app.users import models as users_models  # noqa: F401
 

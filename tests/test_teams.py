@@ -1,60 +1,14 @@
-from dataclasses import dataclass
-
 import pytest
-from httpx2 import AsyncClient, Response
+from httpx2 import AsyncClient
 from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.teams.models import TeamMembership
 from app.users.models import User
-from tests.conftest import Account, MakeUser
+from tests.conftest import MakeUser, Scene, add_member, create_team
 
 pytestmark = pytest.mark.anyio
-
-
-@dataclass
-class Scene:
-    """One team, and one person for each way of relating to it."""
-
-    team_id: int
-    people: dict[str, Account]
-
-    @property
-    def url(self) -> str:
-        return f"/teams/{self.team_id}"
-
-    def headers(self, name: str) -> dict[str, str]:
-        return self.people[name].headers
-
-    def member_url(self, name: str) -> str:
-        return f"{self.url}/members/{self.people[name].id}"
-
-
-async def create_team(client: AsyncClient, user: Account, name: str = "Support") -> int:
-    response = await client.post("/teams", json={"name": name}, headers=user.headers)
-    assert response.status_code == 201, response.text
-    return response.json()["id"]
-
-
-async def add_member(
-    client: AsyncClient, team_id: int, by: Account, email: str, role: str = "member"
-) -> Response:
-    return await client.post(
-        f"/teams/{team_id}/members", json={"email": email, "role": role}, headers=by.headers
-    )
-
-
-@pytest.fixture
-async def scene(client: AsyncClient, make_user: MakeUser) -> Scene:
-    people = {name: await make_user(name) for name in ("manager", "member", "outsider", "newcomer")}
-    people["admin"] = await make_user("admin", is_admin=True)
-    team_id = await create_team(client, people["manager"])
-    response = await add_member(client, team_id, people["manager"], people["member"].email)
-    assert response.status_code == 201, response.text
-    # The outsider manages another team, which must give no rights here.
-    await create_team(client, people["outsider"], "Other")
-    return Scene(team_id, people)
 
 
 # Teams

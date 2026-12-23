@@ -5,6 +5,8 @@ from alembic.config import Config
 from sqlalchemy import inspect, pool
 from sqlalchemy.ext.asyncio import create_async_engine
 
+TABLES = {"users", "refresh_tokens", "teams", "team_memberships", "projects", "tasks"}
+
 
 def get_tables(url: str) -> set[str]:
     async def read() -> set[str]:
@@ -20,17 +22,13 @@ def get_tables(url: str) -> set[str]:
 def test_migrations_roll_back_and_reapply(
     migrated_database_url: str, alembic_config: Config
 ) -> None:
-    assert {"users", "refresh_tokens", "teams", "team_memberships"} <= get_tables(
-        migrated_database_url
-    )
+    assert TABLES <= get_tables(migrated_database_url)
 
     command.downgrade(alembic_config, "base")
     assert get_tables(migrated_database_url) == {"alembic_version"}
 
     command.upgrade(alembic_config, "head")
-    assert {"users", "refresh_tokens", "teams", "team_memberships"} <= get_tables(
-        migrated_database_url
-    )
+    assert TABLES <= get_tables(migrated_database_url)
 
 
 def test_models_match_migrations(migrated_database_url: str, alembic_config: Config) -> None:

@@ -1,10 +1,12 @@
 from collections.abc import Sequence
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.projects.models import Project
+from app.tasks.models import Task
 from app.teams.access import get_team_access
 from app.teams.models import Team, TeamMembership, TeamRole
 from app.teams.schemas import MemberAdd, MemberRead, TeamCreate, TeamDetail, TeamRead
@@ -77,10 +79,19 @@ async def change_role(
 
 
 async def remove_member(session: AsyncSession, user: User, team_id: int, member_id: int) -> None:
+    """Remove a member and unassign their tasks in this team, including archived projects."""
     await get_team_access(session, user, team_id, manage=True, lock=True)
     membership, _ = await get_member(session, team_id, member_id)
     await ensure_another_manager(session, membership)
     await session.delete(membership)
+    # Delete first: this waits for any assignment in progress, so the update below can see it.
+    await session.flush()
+    team_projects = select(Project.id).where(Project.team_id == team_id)
+    await session.execute(
+        update(Task)
+        .where(Task.assignee_id == member_id, Task.project_id.in_(team_projects))
+        .values(assignee_id=None)
+    )
     await session.commit()
 
 
