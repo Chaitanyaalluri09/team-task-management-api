@@ -127,6 +127,16 @@ async def test_lookups_pause_after_a_failure() -> None:
     await broken.close()
 
 
+async def test_failure_while_storing_is_not_raised(caplog: pytest.LogCaptureFixture) -> None:
+    """Redis can stop between the lookup and the store of one request."""
+    broken = TaskCountCache(UNREACHABLE)
+
+    await broken.store(PROJECT, "0", {"todo": 1})
+
+    assert "Redis is unavailable" in caplog.text
+    await broken.close()
+
+
 async def test_cache_is_optional() -> None:
     cache = TaskCountCache(None)
 
@@ -134,3 +144,4 @@ async def test_cache_is_optional() -> None:
     await cache.store(PROJECT, "0", {"todo": 1})
 
     assert (await cache.get(PROJECT)).counts is None
+    await cache.close()

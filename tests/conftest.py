@@ -104,14 +104,18 @@ async def session(
         yield session
 
 
-@pytest.fixture
-async def cache() -> AsyncIterator[TaskCountCache]:
-    """Provide a cache on a real, empty Redis database."""
+@pytest.fixture(scope="session")
+def redis_url() -> str:
     base = str(get_settings().redis_url or "redis://127.0.0.1:6379")
-    url = urlsplit(base)._replace(path=f"/{TEST_REDIS_DATABASE}").geturl()
-    async with Redis.from_url(url) as redis:
+    return urlsplit(base)._replace(path=f"/{TEST_REDIS_DATABASE}").geturl()
+
+
+@pytest.fixture
+async def cache(redis_url: str) -> AsyncIterator[TaskCountCache]:
+    """Provide a cache on a real, empty Redis database."""
+    async with Redis.from_url(redis_url) as redis:
         await redis.flushdb()
-    cache = TaskCountCache(url)
+    cache = TaskCountCache(redis_url)
     yield cache
     await cache.close()
 

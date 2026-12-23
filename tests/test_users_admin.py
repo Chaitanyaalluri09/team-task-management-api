@@ -135,3 +135,20 @@ def test_script_does_not_print_a_rejected_password(
 
     assert "password" in str(error.value)
     assert "s3cret" not in str(error.value)
+
+
+def test_script_rejects_passwords_that_differ(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    passwords = iter([PASSWORD, PASSWORD + "!"])
+    monkeypatch.setattr(create_admin, "get_settings", lambda: settings)
+    monkeypatch.setattr("builtins.input", lambda _: "Asha Rao")
+    monkeypatch.setattr(create_admin, "getpass", lambda _: next(passwords))
+    monkeypatch.setattr("sys.argv", ["create_admin", "asha@example.com"])
+    try:
+        with pytest.raises(SystemExit, match="do not match"):
+            create_admin.main()
+    finally:
+        users = take_users(settings)
+
+    assert users == []

@@ -9,3 +9,15 @@ target-version = "py312"
 [tool.ruff.lint]
 # pycodestyle, pyflakes, import sorting, likely bugs, modern syntax, blocking calls in async code
 select = ["E", "F", "I", "B", "UP", "ASYNC"]
+
+[tool.coverage.run]
+source = ["app"]
+branch = true
+# SQLAlchemy's async layer switches greenlets, and TestClient runs the app in another thread.
+concurrency = ["greenlet", "thread"]
+relative_files = true
+
+[tool.coverage.report]
+fail_under = 90
+show_missing = true
+skip_covered = true
