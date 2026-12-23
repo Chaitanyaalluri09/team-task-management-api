@@ -11,8 +11,8 @@ from app.main import create_app
 from app.users.models import User
 
 
-def test_request_session_discards_uncommitted_work(migrated_database_url: str) -> None:
-    app = create_app(Settings(_env_file=None, database_url=migrated_database_url))
+def test_request_session_discards_uncommitted_work(settings: Settings) -> None:
+    app = create_app(settings)
 
     @app.post("/uncommitted-user")
     async def add_user(session: Annotated[AsyncSession, Depends(get_session)]) -> int:

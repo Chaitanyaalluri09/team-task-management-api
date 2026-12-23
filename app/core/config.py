@@ -1,6 +1,8 @@
 from functools import lru_cache
+from typing import Annotated
 
-from pydantic import PostgresDsn
+from fastapi import Depends, Request
+from pydantic import Field, PostgresDsn, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -18,9 +20,20 @@ class Settings(BaseSettings):
 
     app_name: str = "Team Task Management API"
     database_url: PostgresDsn
+    jwt_secret_key: SecretStr = Field(min_length=32)
+    access_token_minutes: int = Field(default=15, gt=0)
+    refresh_token_days: int = Field(default=7, gt=0)
 
 
 @lru_cache
 def get_settings() -> Settings:
     """Build the settings once and reuse the same object for the life of the process."""
     return Settings()
+
+
+def get_app_settings(request: Request) -> Settings:
+    """Return the settings this application was created with, which tests can replace."""
+    return request.app.state.settings
+
+
+SettingsDep = Annotated[Settings, Depends(get_app_settings)]

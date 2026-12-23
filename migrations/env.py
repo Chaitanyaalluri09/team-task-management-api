@@ -5,10 +5,10 @@ from alembic import context
 from sqlalchemy import Connection, pool
 from sqlalchemy.ext.asyncio import create_async_engine
 
+# Importing a models module registers its tables on Base.metadata.
+from app.auth import models as auth_models  # noqa: F401
 from app.core.config import get_settings
 from app.core.database import Base
-
-# Importing a models module registers its tables on Base.metadata.
 from app.users import models as users_models  # noqa: F401
 
 config = context.config

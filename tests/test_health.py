@@ -9,6 +9,7 @@ def test_health_returns_ok() -> None:
         _env_file=None,
         app_name="Test API",
         database_url="postgresql+asyncpg://user:password@localhost/test",
+        jwt_secret_key="x" * 32,
     )
     app = create_app(settings)
 
