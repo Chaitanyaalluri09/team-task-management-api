@@ -88,6 +88,22 @@ scripts/      data generator and performance measurements
 tests/
 ```
 
+### Data model
+
+```mermaid
+erDiagram
+    users ||--o{ refresh_tokens : has
+    users ||--o{ team_memberships : joins
+    teams ||--o{ team_memberships : has
+    teams ||--o{ projects : owns
+    projects ||--o{ tasks : contains
+    users |o--o{ tasks : "is assigned"
+    tasks ||--o{ comments : has
+    users ||--o{ comments : writes
+```
+
+The role is a column of `team_memberships`. Teams and tasks also record who created them.
+
 ## Permissions
 
 Admin is a global role. Manager and member are set per team, so one person can manage one team and be a
@@ -120,6 +136,46 @@ All paths start with `/api/v1`. Swagger shows the full request and response form
 | Comments | `POST` and `GET /tasks/{id}/comments` |
 
 `GET /health` reports that the process is running.
+
+### Example
+
+This assumes a registered user and a project with ID 1. Log in, then send the `access_token` with each
+request (Bash; Swagger works on any system):
+
+```bash
+API=http://127.0.0.1:8000/api/v1
+
+curl $API/auth/login -H "Content-Type: application/json" \
+  -d '{"email": "asha@example.com", "password": "correct horse battery"}'
+
+TOKEN=...   # the access_token from the response
+
+curl $API/projects/1/tasks -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"title": "Write the README", "priority": "high", "due_date": "2027-01-15"}'
+```
+
+```json
+{
+  "id": 1,
+  "project_id": 1,
+  "title": "Write the README",
+  "description": null,
+  "status": "todo",
+  "priority": "high",
+  "due_date": "2027-01-15",
+  "created_by": 1,
+  "assignee_id": null,
+  "created_at": "2026-12-24T08:17:14.648109Z",
+  "updated_at": "2026-12-24T08:17:14.648109Z"
+}
+```
+
+Task lists accept filters, a sort order and a cursor. Pass `next_cursor` from one page as `cursor` to get
+the next one:
+
+```bash
+curl "$API/projects/1/tasks?status=todo&sort=due_date&limit=20" -H "Authorization: Bearer $TOKEN"
+```
 
 ## Design decisions
 
